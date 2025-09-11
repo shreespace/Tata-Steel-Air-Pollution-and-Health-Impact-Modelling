@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Air Quality Impact Dashboard</title>
+    <!-- Use Tailwind CSS for a modern and responsive design -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chart.js for visualizations -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+
+        /* Custom styles for the heatmap grid */
+        .heatmap-grid {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            grid-template-rows: repeat(10, 1fr);
+            gap: 1px;
+            background-color: #e5e7eb;
+        }
+        .heatmap-cell {
+            padding: 1rem;
+            cursor: pointer;
+            transition: transform 0.2s ease-in-out;
+            position: relative;
+        }
+        .heatmap-cell:hover {
+            transform: scale(1.05);
+            z-index: 10;
+        }
+
+        /* Color classes for heatmap simulation */
+        .bg-low { background-color: #d1fae5; }
+        .bg-medium { background-color: #fef08a; }
+        .bg-high { background-color: #fecaca; }
+        .bg-very-high { background-color: #fca5a5; }
+        .bg-extreme { background-color: #ef4444; }
+
+        /* Custom scrollbar for better aesthetics */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    </style>
+</head>
+<body class="p-6">
+
+    <!-- Dashboard Container -->
+    <div class="max-w-7xl mx-auto bg-white rounded-xl shadow-lg p-8">
+
+        <!-- Header & Global Controls -->
+        <header class="flex flex-col md:flex-row justify-between items-center mb-6">
+            <h1 class="text-3xl font-bold text-gray-800 mb-4 md:mb-0">Air Quality Impact Dashboard</h1>
+            <div class="flex flex-wrap items-center space-y-4 md:space-y-0 md:space-x-4">
+                <!-- Date Selector -->
+                <div class="flex items-center space-x-2">
+                    <label class="text-gray-600">Period:</label>
+                    <select id="date-selector" class="rounded-md border-gray-300 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50 text-sm">
+                        <option>Daily</option>
+                        <option>Weekly</option>
+                        <option selected>Monthly</option>
+                        <option>Custom Range</option>
+                    </select>
+                </div>
+                <!-- Zone Selector -->
+                <div class="flex items-center space-x-2">
+                    <label class="text-gray-600">Zone:</label>
+                    <select id="zone-selector" class="rounded-md border-gray-300 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50 text-sm">
+                        <option selected>0-5 km</option>
+                        <option>5-10 km</option>
+                        <option>10-20 km</option>
+                    </select>
+                </div>
+                <!-- Pollutant Toggles -->
+                <div class="flex items-center space-x-2">
+                    <label class="text-gray-600">Pollutants:</label>
+                    <div class="flex space-x-2">
+                        <label class="flex items-center text-sm"><input type="checkbox" checked class="rounded-full text-blue-500 mr-1"> PM₂.₅</label>
+                        <label class="flex items-center text-sm"><input type="checkbox" class="rounded-full text-blue-500 mr-1"> PM₁₀</label>
+                        <label class="flex items-center text-sm"><input type="checkbox" class="rounded-full text-blue-500 mr-1"> SO₂</label>
+                        <label class="flex items-center text-sm"><input type="checkbox" class="rounded-full text-blue-500 mr-1"> NOₓ</label>
+                    </div>
+                </div>
+                <!-- Scenario Mode -->
+                <div class="flex items-center space-x-2">
+                    <span class="text-gray-600 text-sm">Current</span>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" value="" class="sr-only peer" id="scenario-toggle">
+                        <div class="w-11 h-6 bg-gray-200 rounded-full peer peer-focus:ring-4 peer-focus:ring-blue-300 dark:peer-focus:ring-blue-800 dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600"></div>
+                    </label>
+                    <span class="text-gray-600 text-sm">Simulated</span>
+                </div>
+                <div id="abatement-slider-container" class="w-40 ml-4 hidden">
+                    <label for="abatement-slider" class="text-gray-600 text-sm">Abatement Uptime (%)</label>
+                    <input type="range" min="0" max="100" value="85" id="abatement-slider" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                    <div class="flex justify-between text-xs text-gray-500">
+                        <span>0%</span>
+                        <span id="abatement-value">85%</span>
+                        <span>100%</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content Grid -->
+        <main class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Main Visualization (Map) -->
+            <div class="lg:col-span-2 bg-gray-50 rounded-lg p-6 shadow-sm relative">
+                <h2 class="text-xl font-semibold mb-4 text-gray-800">External Cost Heatmap (<span id="heatmap-label">₹/km²</span>)</h2>
+                <!-- Heatmap grid placeholder -->
+                <div class="heatmap-grid aspect-square border-2 border-gray-300 rounded-md">
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-medium"></div>
+                    <div class="heatmap-cell bg-high"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-very-high"></div>
+                    <div class="heatmap-cell bg-high"></div>
+                    <div class="heatmap-cell bg-medium"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-medium"></div>
+                    <div class="heatmap-cell bg-high"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-medium"></div>
+                    <div class="heatmap-cell bg-very-high"></div>
+                    <div class="heatmap-cell bg-high"></div>
+                    <div class="heatmap-cell bg-high"></div>
+                    <div class="heatmap-cell bg-medium"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-medium"></div>
+                    <div class="heatmap-cell bg-high"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-medium"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-medium"></div>
+                    <div class="heatmap-cell bg-high"></div>
+                    <div class="heatmap-cell bg-high"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                    <div class="heatmap-cell bg-low"></div>
+                </div>
+
+                <!-- Click cell popup -->
+                <div id="popup" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-lg shadow-xl p-6 w-80 z-20 transition-all duration-300">
+                    <button class="absolute top-2 right-2 text-gray-500 hover:text-gray-800" onclick="closePopup()">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                    <h3 class="text-xl font-bold mb-4 text-gray-800">Cell Details</h3>
+                    <p class="text-sm text-gray-600 mb-2">Population Exposed: <span id="popup-population" class="font-medium text-gray-800">2,500</span></p>
+                    <p class="text-sm text-gray-600 mb-2">ΔC Level: <span id="popup-delta-c" class="font-medium text-gray-800">25 µg/m³</span></p>
+                    <p class="text-sm text-gray-600 mb-4">Predicted Impacts:</p>
+                    <ul class="text-xs space-y-1 text-gray-700 list-disc list-inside">
+                        <li>Extra Hospitalizations: <span id="popup-hosp">3</span></li>
+                        <li>Mortality: <span id="popup-mortality">1</span></li>
+                        <li>Lost Workdays: <span id="popup-workdays">150</span></li>
+                    </ul>
+                    <p class="text-sm text-gray-600 mt-4 mb-2">Cost Breakdown:</p>
+                    <ul class="text-xs space-y-1 text-gray-700 list-disc list-inside">
+                        <li>Mortality: <span id="popup-cost-mortality">₹1.5 crore</span></li>
+                        <li>Morbidity: <span id="popup-cost-morbidity">₹50 lakhs</span></li>
+                        <li>Productivity: <span id="popup-cost-productivity">₹25 lakhs</span></li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Right-side Insight Cards -->
+            <div class="lg:col-span-1 space-y-6">
+
+                <!-- Summary Card -->
+                <div class="bg-blue-50 rounded-lg p-6 shadow-sm">
+                    <h3 class="text-xl font-semibold text-blue-800 mb-4">Summary</h3>
+                    <div class="space-y-3">
+                        <p class="text-gray-700 flex justify-between items-center"><span class="font-medium">Total External Cost:</span> <span id="total-cost" class="text-2xl font-bold text-blue-600">₹15.5 Crore</span></p>
+                        <p class="text-sm text-gray-600 flex justify-between"><span>Cost per Tonne Emitted:</span> <span id="cost-per-tonne">₹2,500</span></p>
+                        <p class="text-sm text-gray-600 flex justify-between"><span>% of Tata Steel Revenue:</span> <span id="revenue-percentage">0.05%</span></p>
+                    </div>
+                </div>
+
+                <!-- Top Sources Card -->
+                <div class="bg-white rounded-lg p-6 shadow-sm">
+                    <h3 class="text-xl font-semibold text-gray-800 mb-4">Top Sources</h3>
+                    <ul class="space-y-2 text-sm text-gray-700">
+                        <li class="flex justify-between items-center">
+                            <span>1. Blast Furnace</span>
+                            <span class="font-medium text-red-600">45%</span>
+                        </li>
+                        <li class="flex justify-between items-center">
+                            <span>2. Sinter Plant</span>
+                            <span class="font-medium text-yellow-600">30%</span>
+                        </li>
+                        <li class="flex justify-between items-center">
+                            <span>3. Coal Yard</span>
+                            <span class="font-medium text-green-600">15%</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- What-if Simulation Card -->
+                <div class="bg-yellow-50 rounded-lg p-6 shadow-sm">
+                    <h3 class="text-xl font-semibold text-yellow-800 mb-4">What-if Simulation</h3>
+                    <p class="text-gray-700 text-sm mb-2">Simulate avoided costs by improving abatement uptime.</p>
+                    <label for="what-if-slider" class="block text-gray-600 text-sm mb-1">ESP/Baghouse Uptime (%)</label>
+                    <input type="range" min="0" max="100" value="85" id="what-if-slider" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                    <div class="flex justify-between text-xs text-gray-500">
+                        <span>0%</span>
+                        <span id="what-if-value">85%</span>
+                        <span>100%</span>
+                    </div>
+                    <div class="mt-4 p-4 bg-yellow-100 rounded-lg">
+                        <p class="text-sm text-yellow-800">Recalculated Avoided Cost:</p>
+                        <p id="avoided-cost" class="text-2xl font-bold text-yellow-800">~₹4.0 Crore</p>
+                    </div>
+                </div>
+
+                <!-- Benchmark Card -->
+                <div class="bg-white rounded-lg p-6 shadow-sm">
+                    <h3 class="text-xl font-semibold text-gray-800 mb-4">Benchmark</h3>
+                    <p class="text-sm text-gray-700 flex justify-between"><span>Our Cost per Tonne:</span> <span class="font-medium">₹2,500</span></p>
+                    <p class="text-sm text-gray-700 flex justify-between mt-2"><span>EU28 Benchmark:</span> <span class="font-medium text-green-600">₹1,800</span></p>
+                    <p class="text-xs text-gray-500 mt-2">Source: Environmental Prices Handbook</p>
+                </div>
+            </div>
+        </main>
+
+        <!-- Bottom Section (Charts & Trends) -->
+        <section class="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+            <!-- Time-series Chart -->
+            <div class="bg-white rounded-lg p-6 shadow-sm">
+                <h2 class="text-xl font-semibold text-gray-800 mb-4">Cost Trend by Type</h2>
+                <div class="w-full h-64">
+                    <canvas id="time-series-chart"></canvas>
+                </div>
+            </div>
+
+            <!-- Cost Distribution Chart -->
+            <div class="bg-white rounded-lg p-6 shadow-sm">
+                <h2 class="text-xl font-semibold text-gray-800 mb-4">Cost Distribution by Zone</h2>
+                <div class="w-full h-64 flex items-center justify-center">
+                    <canvas id="cost-distribution-chart" class="h-full w-full"></canvas>
+                </div>
+            </div>
+
+            <!-- Abatement Trade-off Curve -->
+            <div class="lg:col-span-2 bg-white rounded-lg p-6 shadow-sm">
+                <h2 class="text-xl font-semibold text-gray-800 mb-4">Abatement Trade-off Curve</h2>
+                <div class="w-full h-64">
+                    <canvas id="abatement-tradeoff-chart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- Export & Explain Section -->
+        <footer class="mt-6 flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
+            <div class="flex flex-wrap space-x-2">
+                <button class="bg-gray-200 text-gray-800 font-medium py-2 px-4 rounded-full text-sm hover:bg-gray-300 transition-colors">Export CSV</button>
+                <button class="bg-gray-200 text-gray-800 font-medium py-2 px-4 rounded-full text-sm hover:bg-gray-300 transition-colors">Export PDF</button>
+                <button class="bg-gray-200 text-gray-800 font-medium py-2 px-4 rounded-full text-sm hover:bg-gray-300 transition-colors">CSR Brief</button>
+            </div>
+            <div class="relative w-full md:w-1/2">
+                <button id="explain-button" class="bg-indigo-600 text-white font-semibold py-2 px-6 rounded-full w-full md:w-auto hover:bg-indigo-700 transition-colors">
+                    Explain
+                </button>
+                <div id="llm-output" class="hidden absolute bottom-full left-0 right-0 mb-2 p-4 bg-white rounded-lg shadow-xl text-sm text-gray-700 border border-gray-200">
+                    <p id="llm-text"></p>
+                    <div id="llm-spinner" class="hidden flex items-center justify-center">
+                        <div class="animate-spin rounded-full h-6 w-6 border-b-2 border-gray-900"></div>
+                        <span class="ml-2">Generating summary...</span>
+                    </div>
+                </div>
+            </div>
+        </footer>
+
+    </div>
+
+    <!-- JavaScript for interactivity -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const scenarioToggle = document.getElementById('scenario-toggle');
+            const abatementSliderContainer = document.getElementById('abatement-slider-container');
+            const abatementSlider = document.getElementById('abatement-slider');
+            const abatementValue = document.getElementById('abatement-value');
+            const whatIfSlider = document.getElementById('what-if-slider');
+            const whatIfValue = document.getElementById('what-if-value');
+            const avoidedCostDisplay = document.getElementById('avoided-cost');
+            const explainButton = document.getElementById('explain-button');
+            const llmOutput = document.getElementById('llm-output');
+            const llmText = document.getElementById('llm-text');
+            const llmSpinner = document.getElementById('llm-spinner');
+            const mapCells = document.querySelectorAll('.heatmap-cell');
+            const popup = document.getElementById('popup');
+            const heatmapLabel = document.getElementById('heatmap-label');
+            const totalCostDisplay = document.getElementById('total-cost');
+            const costPerTonneDisplay = document.getElementById('cost-per-tonne');
+
+            // --- Toggle scenario mode based on user input ---
+            scenarioToggle.addEventListener('change', (e) => {
+                if (e.target.checked) {
+                    abatementSliderContainer.classList.remove('hidden');
+                    heatmapLabel.textContent = 'ΔC (µg/m³)';
+                    totalCostDisplay.textContent = '₹12.2 Crore';
+                    costPerTonneDisplay.textContent = '₹2,100';
+                } else {
+                    abatementSliderContainer.classList.add('hidden');
+                    heatmapLabel.textContent = '₹/km²';
+                    totalCostDisplay.textContent = '₹15.5 Crore';
+                    costPerTonneDisplay.textContent = '₹2,500';
+                }
+            });
+
+            // --- Update slider values on user input ---
+            abatementSlider.addEventListener('input', (e) => {
+                abatementValue.textContent = `${e.target.value}%`;
+            });
+            whatIfSlider.addEventListener('input', (e) => {
+                whatIfValue.textContent = `${e.target.value}%`;
+                updateAvoidedCost(e.target.value);
+            });
+
+            // --- Function to update the avoided cost mock data ---
+            const updateAvoidedCost = (uptime) => {
+                // Mock calculation: base cost (15.5 Cr) scaled by improvement
+                const baseCost = 15.5;
+                const baseUptime = 85;
+                const newCost = baseCost * (1 - (uptime - baseUptime) / 100 * 0.5);
+                const avoided = baseCost - newCost;
+                avoidedCostDisplay.textContent = `~₹${avoided.toFixed(1)} Crore`;
+            };
+
+            // --- Simulate LLM API call and display summary ---
+            explainButton.addEventListener('click', async () => {
+                llmOutput.classList.remove('hidden');
+                llmText.classList.add('hidden');
+                llmSpinner.classList.remove('hidden');
+                
+                // Simulate network latency for the API call
+                await new Promise(resolve => setTimeout(resolve, 2000));
+
+                const mockApiResponse = {
+                    candidates: [{
+                        content: {
+                            parts: [{
+                                text: 'In Q2 2024, PM₂.₅ emissions caused ~₹15 crore in external costs. 70% of this burden was borne within 5 km, mainly due to high population density near schools/hospitals. Improving ESP uptime from 85% → 95% could save ~₹4 crore annually.'
+                            }]
+                        }
+                    }]
+                };
+
+                const result = mockApiResponse.candidates?.[0];
+                if (result && result.content?.parts?.[0]?.text) {
+                    const text = result.content.parts[0].text;
+                    llmText.textContent = text;
+                    llmSpinner.classList.add('hidden');
+                    llmText.classList.remove('hidden');
+                } else {
+                    llmText.textContent = 'Error: Could not generate summary.';
+                    llmSpinner.classList.add('hidden');
+                    llmText.classList.remove('hidden');
+                }
+            });
+
+            // --- Handle map cell clicks to show popup ---
+            mapCells.forEach(cell => {
+                cell.addEventListener('click', () => {
+                    popup.classList.remove('hidden');
+                    // Mock data update
+                    const population = Math.floor(Math.random() * 5000) + 1000;
+                    const deltaC = (Math.random() * 20 + 10).toFixed(1);
+                    const hosp = Math.floor(Math.random() * 5) + 1;
+                    const mortality = Math.floor(Math.random() * 2);
+                    const workdays = Math.floor(Math.random() * 200) + 50;
+                    const costMortality = (mortality * 1.5).toFixed(1);
+                    const costMorbidity = (hosp * 0.5).toFixed(1);
+                    const costProductivity = (workdays * 0.05).toFixed(2);
+
+                    document.getElementById('popup-population').textContent = population.toLocaleString();
+                    document.getElementById('popup-delta-c').textContent = `${deltaC} µg/m³`;
+                    document.getElementById('popup-hosp').textContent = hosp;
+                    document.getElementById('popup-mortality').textContent = mortality;
+                    document.getElementById('popup-workdays').textContent = workdays;
+                    document.getElementById('popup-cost-mortality').textContent = `₹${costMortality} crore`;
+                    document.getElementById('popup-cost-morbidity').textContent = `₹${costMorbidity} crore`;
+                    document.getElementById('popup-cost-productivity').textContent = `₹${costProductivity} crore`;
+                });
+            });
+
+            window.closePopup = () => {
+                popup.classList.add('hidden');
+            };
+
+            // --- Chart.js Initialization ---
+            const createTimeSeriesChart = () => {
+                const ctx = document.getElementById('time-series-chart').getContext('2d');
+                new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
+                        datasets: [
+                            {
+                                label: 'Mortality Cost',
+                                data: [1.2, 1.5, 1.3, 1.8, 2.0, 1.9],
+                                backgroundColor: '#ef4444',
+                            },
+                            {
+                                label: 'Morbidity Cost',
+                                data: [0.8, 1.0, 0.9, 1.1, 1.2, 1.1],
+                                backgroundColor: '#f97316',
+                            },
+                            {
+                                label: 'Productivity Cost',
+                                data: [0.5, 0.6, 0.5, 0.7, 0.8, 0.7],
+                                backgroundColor: '#eab308',
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            title: { display: false },
+                            tooltip: { mode: 'index', intersect: false }
+                        },
+                        scales: {
+                            x: {
+                                stacked: true,
+                                title: { display: true, text: 'Month' }
+                            },
+                            y: {
+                                stacked: true,
+                                title: { display: true, text: 'Cost (₹ Crore)' }
+                            }
+                        }
+                    }
+                });
+            };
+
+            const createCostDistributionChart = () => {
+                const ctx = document.getElementById('cost-distribution-chart').getContext('2d');
+                new Chart(ctx, {
+                    type: 'pie',
+                    data: {
+                        labels: ['0-5 km', '5-10 km', '10-20 km'],
+                        datasets: [{
+                            data: [70, 20, 10],
+                            backgroundColor: ['#ef4444', '#f97316', '#eab308'],
+                            hoverOffset: 4
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            title: { display: false },
+                            tooltip: { callbacks: { label: (context) => `${context.label}: ${context.raw}%` } }
+                        }
+                    }
+                });
+            };
+
+            const createAbatementTradeoffChart = () => {
+                const ctx = document.getElementById('abatement-tradeoff-chart').getContext('2d');
+                new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: ['10%', '20%', '30%', '40%', '50%', '60%', '70%', '80%', '90%', '100%'],
+                        datasets: [{
+                            label: 'Avoided External Cost (₹ Crore)',
+                            data: [1.5, 3.2, 4.5, 5.8, 7.0, 8.1, 9.5, 11.2, 12.5, 13.8],
+                            borderColor: '#3b82f6',
+                            backgroundColor: 'rgba(59, 130, 246, 0.2)',
+                            fill: true,
+                            tension: 0.4
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            title: { display: false }
+                        },
+                        scales: {
+                            x: {
+                                title: { display: true, text: 'Abatement Cost (₹ Crore)' }
+                            },
+                            y: {
+                                title: { display: true, text: 'Avoided Cost (₹ Crore)' }
+                            }
+                        }
+                    }
+                });
+            };
+
+            createTimeSeriesChart();
+            createCostDistributionChart();
+            createAbatementTradeoffChart();
+        });
+    </script>
+</body>
+</html>
