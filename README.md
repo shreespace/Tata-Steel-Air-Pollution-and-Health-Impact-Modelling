@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  Tata Steel · Women of Mettle 2025 · IIT Guwahati
+  Tata Steel · Women of Mettle 25' (TOP 30) · IIT Guwahati
 </p>
 
 <p align="center">
